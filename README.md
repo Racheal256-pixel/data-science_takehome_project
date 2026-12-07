@@ -181,7 +181,7 @@ streamlit run app.py
 
 Both members participated in testing, documentation, final presentation preparation, and understanding the end-to-end system.
 
-### Member 1 (`[Assign Name: Orishaba Jenipher or Nalweyiso Racheal]`) — Data Preparation, EDA & Baseline Model
+### Member 1 (Orishaba Jenipher) — Data Preparation, EDA & Baseline Model
 - Obtained and inspected the CFPB dataset (columns, types, missing values, size).
 - Cleaned and preprocessed complaint narratives and product labels; removed missing/duplicate records.
 - Conducted Exploratory Data Analysis (class distribution, text lengths, visualizations, and insights).
@@ -189,7 +189,7 @@ Both members participated in testing, documentation, final presentation preparat
 - Built, trained, evaluated, and saved the baseline **TF-IDF + Logistic Regression** model.
 - Documented the data source, preprocessing pipeline, EDA findings, and baseline results.
 
-### Member 2 (`[Assign Name: Orishaba Jenipher or Nalweyiso Racheal]`) — Advanced Model, Application Development & Deployment
+### Member 2 (Nalweyiso Racheal) — Advanced Model, Application Development & Deployment
 - Trained and tuned the advanced **TF-IDF + Linear SVM** model using the exact same prepared data split.
 - Compared the Linear SVM model against the Logistic Regression baseline on the shared test set.
 - Performed error analysis on misclassified complaint examples and documented likely causes.
