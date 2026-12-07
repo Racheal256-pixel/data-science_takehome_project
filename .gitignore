@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.ipynb_checkpoints/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Secrets & environment variables (NEVER commit tokens or keys)
+.env
+.env.*
+.streamlit/secrets.toml
+
+# Trained model binaries (upload to Hugging Face Hub instead of GitHub)
+models/
+*.pkl
+*.joblib
+*.bin
+*.safetensors
+*.pt
+*.pth
+*.h5
+*.onnx
+
+# Raw & large processed datasets
+data/
+*.csv
+*.parquet
+*.zip
+
+# OS files
+.DS_Store
+Thumbs.db

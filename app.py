@@ -1,0 +1,215 @@
+"""Streamlit application for Financial Complaint Classification Using NLP.
+
+Loads the trained TF-IDF + Linear SVM pipeline from Hugging Face Hub,
+validates user input, and presents predictions clearly for non-technical users
+across both mobile and desktop viewports.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from typing import Any
+
+import joblib
+import numpy as np
+import streamlit as st
+from huggingface_hub import hf_hub_download
+
+MIN_CHARS = 15
+MIN_WORDS = 4
+MAX_CHARS = 15000
+
+SAMPLE_COMPLAINTS = {
+    "Credit Reporting": (
+        "I checked my credit report last week and noticed two late payment entries "
+        "that do not belong to my account. I submitted a dispute with supporting "
+        "bank statements, but the bureau has not corrected the error."
+    ),
+    "Debt Collection": (
+        "A collection agency has been calling my workplace repeatedly about a medical "
+        "bill I already paid in full last year. They refuse to send written debt "
+        "validation even after I requested it twice."
+    ),
+    "Mortgage": (
+        "My mortgage servicer failed to apply my extra principal payment properly and "
+        "incorrectly charged an escrow shortage fee on my monthly statement."
+    ),
+}
+
+
+def get_config_value(key: str, default: str = "") -> str:
+    """Read configuration from Streamlit secrets or environment variables."""
+    try:
+        if key in st.secrets:
+            return str(st.secrets[key]).strip()
+    except Exception:
+        pass
+    return os.getenv(key, default).strip()
+
+
+@st.cache_resource(show_spinner="Loading classification model from Hugging Face Hub...")
+def load_model_from_hf(repo_id: str, filename: str) -> Any:
+    """Download and cache the trained scikit-learn pipeline from Hugging Face Hub."""
+    token = get_config_value("HF_TOKEN") or None
+    local_path = hf_hub_download(repo_id=repo_id, filename=filename, token=token)
+    return joblib.load(local_path)
+
+
+def validate_complaint_text(text: str) -> tuple[bool, str]:
+    """Validate complaint narrative input and return (is_valid, error_message)."""
+    cleaned = text.strip()
+    if not cleaned:
+        return False, "Please enter a financial complaint description before clicking Classify."
+
+    if len(cleaned) < MIN_CHARS:
+        return (
+            False,
+            f"Your input is too short ({len(cleaned)} characters). "
+            f"Please provide at least {MIN_CHARS} characters describing the issue.",
+        )
+
+    if len(cleaned) > MAX_CHARS:
+        return (
+            False,
+            f"Your input exceeds the {MAX_CHARS:,}-character limit. "
+            "Please shorten the complaint narrative and try again.",
+        )
+
+    words = re.findall(r"[A-Za-z]+", cleaned)
+    if len(words) < MIN_WORDS:
+        return (
+            False,
+            f"Please describe the complaint using at least {MIN_WORDS} real words "
+            "(numbers or symbols alone cannot be classified).",
+        )
+
+    unique_letters = {ch.lower() for ch in cleaned if ch.isalpha()}
+    if len(unique_letters) < 4:
+        return (
+            False,
+            "The text does not appear to contain a valid complaint description. "
+            "Please write a clear sentence explaining what happened.",
+        )
+
+    return True, ""
+
+
+def compute_top_predictions(model: Any, text: str, top_k: int = 3) -> list[tuple[str, float]]:
+    """Return top-k (category, relative_score) pairs from the fitted classifier."""
+    classes = getattr(model, "classes_", None)
+    if classes is None:
+        predicted = str(model.predict([text])[0])
+        return [(predicted, 1.0)]
+
+    if hasattr(model, "predict_proba"):
+        probs = np.asarray(model.predict_proba([text])[0], dtype=float)
+    elif hasattr(model, "decision_function"):
+        raw_scores = np.asarray(model.decision_function([text]), dtype=float)
+        if raw_scores.ndim == 1 or raw_scores.shape[1] == 1:
+            score = float(raw_scores.ravel()[0])
+            pos_prob = 1.0 / (1.0 + np.exp(-score))
+            probs = np.array([1.0 - pos_prob, pos_prob], dtype=float)
+        else:
+            scores = raw_scores[0]
+            shifted = scores - np.max(scores)
+            exp_scores = np.exp(shifted)
+            probs = exp_scores / np.sum(exp_scores)
+    else:
+        predicted = str(model.predict([text])[0])
+        return [(predicted, 1.0)]
+
+    top_indices = np.argsort(probs)[::-1][:top_k]
+    return [(str(classes[idx]), float(probs[idx])) for idx in top_indices]
+
+
+def render_app() -> None:
+    """Render the responsive Streamlit UI."""
+    st.set_page_config(
+        page_title="Financial Complaint Classifier",
+        page_icon="📑",
+        layout="centered",
+    )
+
+    st.title("Financial Complaint Classifier")
+    st.caption(
+        "Paste a consumer financial complaint below to automatically identify the most "
+        "relevant financial product category."
+    )
+
+    hf_repo_id = get_config_value("HF_REPO_ID")
+    hf_filename = get_config_value("HF_MODEL_FILENAME", "linear_svm_pipeline.joblib")
+
+    if "complaint_input" not in st.session_state:
+        st.session_state["complaint_input"] = ""
+
+    with st.expander("Try a sample complaint", expanded=False):
+        cols = st.columns(len(SAMPLE_COMPLAINTS))
+        for col, (label, sample_text) in zip(cols, SAMPLE_COMPLAINTS.items()):
+            if col.button(label, use_container_width=True):
+                st.session_state["complaint_input"] = sample_text
+
+    complaint_text = st.text_area(
+        "Complaint Narrative",
+        key="complaint_input",
+        height=180,
+        placeholder=(
+            "Example: I noticed an unauthorized charge on my credit card statement and "
+            "the bank refused to investigate after I provided proof..."
+        ),
+    )
+
+    col_submit, col_clear = st.columns([3, 1])
+    classify_clicked = col_submit.button("Classify Complaint", type="primary", use_container_width=True)
+    if col_clear.button("Clear", use_container_width=True):
+        st.session_state["complaint_input"] = ""
+        st.rerun()
+
+    if classify_clicked:
+        is_valid, error_message = validate_complaint_text(complaint_text)
+        if not is_valid:
+            st.warning(error_message)
+            return
+
+        if not hf_repo_id:
+            st.error(
+                "Hugging Face model repository is not configured yet. "
+                "Set `HF_REPO_ID` in Streamlit secrets or environment variables "
+                "(for example: `username/financial-complaint-svm`)."
+            )
+            return
+
+        try:
+            model = load_model_from_hf(hf_repo_id, hf_filename)
+        except Exception as exc:
+            st.error(
+                "Could not load the classification model from Hugging Face Hub. "
+                f"Please verify `HF_REPO_ID` (`{hf_repo_id}`) and `HF_MODEL_FILENAME` (`{hf_filename}`). "
+                f"Details: {exc}"
+            )
+            return
+
+        top_preds = compute_top_predictions(model, complaint_text.strip(), top_k=3)
+        best_label, best_score = top_preds[0]
+
+        st.success(f"**Predicted Category:** {best_label}")
+        st.write(
+            f"The model matched this complaint most closely to **{best_label}** "
+            f"(relative confidence score: **{best_score * 100:.1f}%**)."
+        )
+
+        if len(top_preds) > 1:
+            st.subheader("Top Matching Categories")
+            for label, score in top_preds:
+                st.write(f"**{label}** — {score * 100:.1f}%")
+                st.progress(min(max(score, 0.0), 1.0))
+
+        st.info(
+            "**Responsible Use Notice:** Automated predictions assist with faster complaint "
+            "routing and triage. Urgent, ambiguous, or high-impact cases (such as fraud or "
+            "foreclosure) should always be reviewed by a human specialist."
+        )
+
+
+if __name__ == "__main__":
+    render_app()
