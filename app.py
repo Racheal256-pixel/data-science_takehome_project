@@ -263,8 +263,7 @@ def render_app() -> None:
 
     st.title("Financial Complaint Classifier")
     st.caption(
-        "Paste a consumer financial complaint below to automatically identify the most "
-        "relevant financial product category."
+        "Paste a customer complaint below to see which financial service or product it is about."
     )
 
     hf_repo_id = get_config_value("HF_REPO_ID")
@@ -342,20 +341,18 @@ def render_app() -> None:
 
                 st.success(f"**Predicted Category:** {best_label}")
                 st.write(
-                    f"The model matched this complaint most closely to **{best_label}** "
-                    f"(relative confidence score: **{best_score * 100:.1f}%**)."
+                    f"This complaint appears to be about **{best_label}** ({best_score * 100:.1f}% match)."
                 )
 
                 if len(top_preds) > 1:
-                    st.subheader("Top Matching Categories")
+                    st.subheader("Closest Category Matches")
                     for label, score in top_preds:
                         st.write(f"**{label}** — {score * 100:.1f}%")
                         st.progress(min(max(score, 0.0), 1.0))
 
                 st.info(
-                    "**Responsible Use Notice:** Automated predictions assist with faster complaint "
-                    "routing and triage. Urgent, ambiguous, or high-impact cases (such as fraud or "
-                    "foreclosure) should always be reviewed by a human specialist."
+                    "**Note:** This tool is meant to help sort complaints faster. "
+                    "Serious or unclear cases (such as fraud or foreclosure) should still be checked by a person."
                 )
 
     with st.expander("Supported Financial Categories (11)", expanded=False):
