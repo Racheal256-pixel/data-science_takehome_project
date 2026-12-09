@@ -361,12 +361,6 @@ def render_app() -> None:
     with st.expander("Supported Financial Categories (11)", expanded=False):
         st.write(", ".join(DEFAULT_CATEGORIES))
 
-    st.divider()
-    st.caption(
-        "Model: TF-IDF + Linear SVM (83.34% Test Accuracy)  |  "
-        "Built by Orishaba Jenipher & Nalweyiso Racheal"
-    )
-
 
 if __name__ == "__main__":
     render_app()
