@@ -119,9 +119,9 @@ The selected trained model will be hosted on Hugging Face Hub and integrated int
 
 **Project Links:**
 - GitHub Repository: https://github.com/Racheal256-pixel/data-science_takehome_project
-- Live Application: To be added.
+- Live Application: https://data-sciencetakehomeproject-nj3sh5wusqf7ufhkkasncu.streamlit.app/
 - Hugging Face Model: To be added.
-- Video Presentation: To be added.
+- Video Presentation: 
 
 ## 8. Limitations, Responsible Use & Possible Improvements
 
