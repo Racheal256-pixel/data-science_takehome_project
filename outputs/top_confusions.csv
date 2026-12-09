@@ -1,0 +1,21 @@
+actual,predicted,count
+Credit reporting,Debt collection,1421
+Debt collection,Credit reporting,994
+Credit reporting,Credit card,723
+Credit card,Bank account,411
+Debt collection,Credit card,403
+Credit card,Credit reporting,377
+Bank account,Credit card,353
+Credit reporting,Mortgage,351
+Credit reporting,Vehicle loan or lease,294
+Debt collection,Student loan,293
+Consumer Loan,Vehicle loan or lease,288
+Credit card,Debt collection,287
+Debt collection,Payday loan,283
+Vehicle loan or lease,Consumer Loan,281
+Debt collection,Mortgage,275
+Credit reporting,Consumer Loan,272
+Credit reporting,Student loan,271
+Debt collection,Consumer Loan,220
+Bank account,Money transfer,217
+Consumer Loan,Payday loan,216

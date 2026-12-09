@@ -22,7 +22,7 @@ Handling large numbers of financial complaints manually can delay the identifica
 - **Source:** Hugging Face Datasets
 - **Repository:** `WillisBack/dataset-financial-user-claim`
 - **Dataset Link:** https://huggingface.co/datasets/WillisBack/dataset-financial-user-claim
-- **Original Data Source:** CFPB Consumer Complaint Dataset, attributed through OpenClassrooms.
+- **Original Data Source & Licence:** Consumer Financial Protection Bureau (CFPB) Consumer Complaint Database (Public Domain, U.S. Government work; attributed via OpenClassrooms).
 
 The dataset contains written financial complaints classified into 11 categories.
 
@@ -77,15 +77,39 @@ The models are evaluated using:
 
 **Baseline Model Results – Logistic Regression**
 
-| Metric | Result |
-|---|---:|
-| Accuracy | 81.83% |
-| Weighted F1-score | 0.82 |
-| Macro F1-score | 0.67 |
+| Metric | Notebook Baseline Run | Re-evaluated on Shared Test Split (`73,360` rows) |
+|---|---:|---:|
+| Accuracy | 81.83% | 81.74% |
+| Weighted F1-score | 0.82 | 0.8237 |
+| Macro F1-score | 0.67 | 0.6750 |
 
 The baseline model performed well in categories such as Mortgage, Student Loan, Credit Reporting and Debt Collection. It showed weaker performance in smaller categories, particularly Other Financial Service.
 
-The Linear SVM results will be added after evaluation.
+**Model Comparison on the Same Test Set (`73,360` complaints)**
+
+After tuning regularization strength `C` on a 10% stratified validation slice (`29,344` rows) of the training data (`C=0.25` achieved the highest validation Macro F1 of `0.6830`), the final **TF-IDF + Linear SVM** model was refitted on the full `293,438`-row training split and evaluated on the identical `73,360`-row test split:
+
+| Model | Accuracy | Macro Precision | Macro Recall | Macro F1-Score | Weighted F1-Score |
+|---|---:|---:|---:|---:|---:|
+| TF-IDF + Logistic Regression (Baseline) | 81.74% | 0.6435 | **0.7253** | 0.6750 | 0.8237 |
+| **TF-IDF + Linear SVM (`C=0.25`)** | **83.34%** | **0.6708** | 0.7022 | **0.6835** | **0.8355** |
+
+- **Selected Final Model:** **TF-IDF + Linear SVM (`C=0.25`)**, which outperformed Logistic Regression on Accuracy (**+1.60%**, `83.34%` vs. `81.74%`), Macro F1 (**0.6835** vs. **0.6750**), and Weighted F1 (**0.8355** vs. **0.8237**).
+- Strongest Linear SVM categories: **Mortgage** (`0.93` F1), **Credit reporting** (`0.87` F1), **Student loan** (`0.87` F1), **Debt collection** (`0.84` F1), **Bank account** (`0.82` F1), and **Credit card** (`0.81` F1).
+- Evaluation artifacts: [outputs/model_comparison.csv](outputs/model_comparison.csv), [outputs/svm_classification_report.txt](outputs/svm_classification_report.txt), and [outputs/svm_confusion_matrix.png](outputs/svm_confusion_matrix.png).
+
+### Error Analysis *(Nalweyiso Racheal)*
+
+Out of `73,360` test complaints, Linear SVM misclassified `12,220` records (`outputs/error_analysis.csv` and `outputs/top_confusions.csv`). The most frequent confusion pairs and root causes were:
+
+1. **Credit reporting ↔ Debt collection (`1,421` Credit reporting → Debt collection; `994` Debt collection → Credit reporting):**
+   - *Cause:* Many disputes involve a debt collector reporting an alleged debt to credit bureaus (e.g., complaints naming Equifax alongside disputed debts). Because both topics appear together, the model often confuses the primary product label.
+2. **Multi-product narratives involving Student Loans (`293` Debt collection → Student loan; `271` Credit reporting → Student loan):**
+   - *Cause:* Complaints about defaulted student loans (e.g., naming *Navient* or *Sallie Mae*) filed under *Debt collection* or *Credit reporting* contain strong student-loan terminology, causing the model to predict *Student loan*.
+3. **Bank account ↔ Money transfer (`411` Credit card → Bank account; `353` Bank account → Credit card; `217` Bank account → Money transfer):**
+   - *Cause:* Wire transfers or crypto-to-bank withdrawals (e.g., mentioning Coinbase wires into a checking account) share overlapping banking and transfer keywords.
+4. **Consumer Loan ↔ Vehicle loan or lease (`288` / `281` cases) and Payday loan:**
+   - *Cause:* General installment loans and auto loans share vocabulary such as monthly payments, interest rates, and repayment plans.
 
 ## 7. Application and Deployment
 
@@ -99,14 +123,32 @@ The selected trained model will be hosted on Hugging Face Hub and integrated int
 - Hugging Face Model: To be added.
 - Video Presentation: To be added.
 
-## 8. Limitations and Responsible Use
+## 8. Limitations, Responsible Use & Possible Improvements
 
-- The dataset is based on US consumer financial complaints and may not represent all financial complaint patterns in Uganda.
-- Some complaint categories contain fewer records than others, affecting classification performance.
-- Similar financial terms may cause confusion between categories.
-- The system is intended to support complaint classification and should not replace human review.
+- **Potential Harm from Mistakes:** Misclassifying urgent complaints (such as wrongful foreclosure, debt harassment, or unauthorized transfers) can route them to the wrong department and delay time-sensitive consumer assistance. Therefore, the application is intended for **triage support** and should not replace human review on critical or low-confidence cases.
+- **Data & Geographic Bias:** The dataset reflects U.S. consumer complaints submitted to the CFPB (predominantly in English with `XXXX` privacy masking) and may not fully represent local financial complaint patterns or terminology in Uganda.
+- **Class Imbalance:** Dominant categories such as *Credit reporting* (`110,182` records) heavily outnumber minority categories such as *Other financial service* (`305` records), lowering minority-class F1 scores.
+- **Vocabulary Overlap & Bag-of-Words Limits:** TF-IDF ignores deeper sentence context when complaints span multiple products (e.g., a student loan in collections).
+- **Possible Improvements:** Fine-tuning a transformer model (such as DistilBERT or FinBERT) for stronger context awareness, adding a confidence threshold that flags ambiguous complaints for manual review, and collecting localized complaint examples.
 
-## 9. Team Contributions
+## 9. How to Run Locally
+
+```bash
+git clone https://github.com/Racheal256-pixel/data-science_takehome_project.git
+cd data-science_takehome_project
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+
+# Train Linear SVM, compare with Logistic Regression, and export error analysis
+python src/train_svm.py --train-baseline
+
+# Run the Streamlit app (set HF_REPO_ID to your Hugging Face model repository)
+$env:HF_REPO_ID="<your-hf-username>/<your-model-repo>"
+streamlit run app.py
+```
+
+## 10. Team Contributions
 
 **Orishaba Jenipher**
 - Dataset collection and inspection.
@@ -123,13 +165,8 @@ The selected trained model will be hosted on Hugging Face Hub and integrated int
 
 Both members contribute to project testing, documentation and presentation.
 
-## 10. Tools and Technologies
+## 11. Sources & Tools Used
 
-- Python
-- Google Colab
-- Pandas and NumPy
-- Scikit-learn
-- Matplotlib and Seaborn
-- Hugging Face
-- Streamlit
-- Git and GitHub
+- **Dataset:** `WillisBack/dataset-financial-user-claim` (derived from the CFPB Consumer Complaint Database, Public Domain, U.S. Government work) — https://huggingface.co/datasets/WillisBack/dataset-financial-user-claim
+- **Original CFPB Portal:** https://www.consumerfinance.gov/data-research/consumer-complaints/
+- **Tools & Libraries:** Python, Google Colab, Pandas, NumPy, Scikit-learn, Matplotlib, Seaborn, Hugging Face (`datasets`, `huggingface_hub`), Streamlit, Git and GitHub

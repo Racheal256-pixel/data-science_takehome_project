@@ -1,4 +1,4 @@
-"""Upload the trained scikit-learn pipeline to Hugging Face Hub.
+"""Upload the trained scikit-learn pipeline and label mapping to Hugging Face Hub.
 
 Reads HF_TOKEN from environment variables so no credentials are ever stored in
 code or git history.
@@ -21,6 +21,12 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path("models/linear_svm_pipeline.joblib"),
         help="Local path to the saved .joblib model pipeline.",
+    )
+    parser.add_argument(
+        "--labels-path",
+        type=Path,
+        default=Path("models/labels.json"),
+        help="Optional path to labels.json mapping class IDs to category names.",
     )
     parser.add_argument(
         "--path-in-repo",
@@ -54,6 +60,16 @@ def main() -> None:
         commit_message="Upload trained TF-IDF + Linear SVM pipeline",
     )
     print(f"Uploaded {args.model_path} to https://huggingface.co/{args.repo_id}")
+
+    if args.labels_path.exists():
+        api.upload_file(
+            path_or_fileobj=str(args.labels_path),
+            path_in_repo="labels.json",
+            repo_id=args.repo_id,
+            repo_type="model",
+            commit_message="Upload category label mapping (labels.json)",
+        )
+        print(f"Uploaded {args.labels_path} to https://huggingface.co/{args.repo_id}")
 
 
 if __name__ == "__main__":

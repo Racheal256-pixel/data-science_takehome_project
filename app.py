@@ -7,7 +7,10 @@ across both mobile and desktop viewports.
 
 from __future__ import annotations
 
+import base64
+import json
 import os
+from pathlib import Path
 import re
 from typing import Any
 
@@ -19,6 +22,20 @@ from huggingface_hub import hf_hub_download
 MIN_CHARS = 15
 MIN_WORDS = 4
 MAX_CHARS = 15000
+
+DEFAULT_CATEGORIES = [
+    "Bank account",
+    "Consumer Loan",
+    "Credit card",
+    "Credit reporting",
+    "Debt collection",
+    "Money transfer",
+    "Mortgage",
+    "Other financial service",
+    "Payday loan",
+    "Student loan",
+    "Vehicle loan or lease",
+]
 
 SAMPLE_COMPLAINTS = {
     "Credit Reporting": (
@@ -49,11 +66,21 @@ def get_config_value(key: str, default: str = "") -> str:
 
 
 @st.cache_resource(show_spinner="Loading classification model from Hugging Face Hub...")
-def load_model_from_hf(repo_id: str, filename: str) -> Any:
-    """Download and cache the trained scikit-learn pipeline from Hugging Face Hub."""
+def load_model_from_hf(repo_id: str, filename: str) -> tuple[Any, list[str]]:
+    """Download and cache the trained scikit-learn pipeline and label mapping from HF Hub."""
     token = get_config_value("HF_TOKEN") or None
     local_path = hf_hub_download(repo_id=repo_id, filename=filename, token=token)
-    return joblib.load(local_path)
+    model = joblib.load(local_path)
+
+    labels = list(DEFAULT_CATEGORIES)
+    try:
+        labels_path = hf_hub_download(repo_id=repo_id, filename="labels.json", token=token)
+        loaded_labels = json.loads(Path(labels_path).read_text(encoding="utf-8"))
+        if isinstance(loaded_labels, list) and loaded_labels:
+            labels = [str(item) for item in loaded_labels]
+    except Exception:
+        pass
+    return model, labels
 
 
 def validate_complaint_text(text: str) -> tuple[bool, str]:
@@ -95,11 +122,28 @@ def validate_complaint_text(text: str) -> tuple[bool, str]:
     return True, ""
 
 
-def compute_top_predictions(model: Any, text: str, top_k: int = 3) -> list[tuple[str, float]]:
+def format_label(raw_label: Any, label_names: list[str] | None) -> str:
+    """Map integer class IDs to readable category names when label_names is provided."""
+    if label_names is not None:
+        try:
+            idx = int(raw_label)
+            if 0 <= idx < len(label_names):
+                return label_names[idx]
+        except (TypeError, ValueError):
+            pass
+    return str(raw_label)
+
+
+def compute_top_predictions(
+    model: Any,
+    text: str,
+    top_k: int = 3,
+    label_names: list[str] | None = None,
+) -> list[tuple[str, float]]:
     """Return top-k (category, relative_score) pairs from the fitted classifier."""
     classes = getattr(model, "classes_", None)
     if classes is None:
-        predicted = str(model.predict([text])[0])
+        predicted = format_label(model.predict([text])[0], label_names)
         return [(predicted, 1.0)]
 
     if hasattr(model, "predict_proba"):
@@ -116,11 +160,78 @@ def compute_top_predictions(model: Any, text: str, top_k: int = 3) -> list[tuple
             exp_scores = np.exp(shifted)
             probs = exp_scores / np.sum(exp_scores)
     else:
-        predicted = str(model.predict([text])[0])
+        predicted = format_label(model.predict([text])[0], label_names)
         return [(predicted, 1.0)]
 
     top_indices = np.argsort(probs)[::-1][:top_k]
-    return [(str(classes[idx]), float(probs[idx])) for idx in top_indices]
+    return [(format_label(classes[idx], label_names), float(probs[idx])) for idx in top_indices]
+
+
+def apply_custom_theme() -> None:
+    """Apply Black & Butter Yellow styling with the custom background image."""
+    bg_css = (
+        "background: radial-gradient(circle at top left, #1B2028 0%, #0B0E11 60%, #07090B 100%);"
+    )
+    assets_dir = Path(__file__).resolve().parent / "assets"
+    for filename in ("background.jpg", "background.png", "happy_client_bg.png", "happy_client_bg.jpg"):
+        candidate = assets_dir / filename
+        if candidate.exists():
+            mime = "image/png" if candidate.suffix.lower() == ".png" else "image/jpeg"
+            encoded = base64.b64encode(candidate.read_bytes()).decode("ascii")
+            bg_css = (
+                f'background: linear-gradient(rgba(11, 14, 17, 0.56), rgba(11, 14, 17, 0.68)), '
+                f'url("data:{mime};base64,{encoded}") center / cover no-repeat fixed;'
+            )
+            break
+
+    st.markdown(
+        f"""
+        <style>
+        header[data-testid="stHeader"] {{
+            background: transparent !important;
+        }}
+        .stApp {{
+            {bg_css}
+        }}
+        .block-container {{
+            background-color: rgba(14, 18, 23, 0.62);
+            border: 1px solid rgba(247, 224, 123, 0.42);
+            border-radius: 18px;
+            padding: 2rem 1.75rem;
+            margin-top: 3rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+            backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+        }}
+        h1, h2, h3 {{
+            color: #F7E07B !important;
+        }}
+        .stApp p, .stApp label, .stCaption, .stTextArea textarea {{
+            color: #FFFFFF !important;
+            -webkit-font-smoothing: antialiased;
+        }}
+        .stTextArea label p {{
+            color: #F7E07B !important;
+            font-weight: 600;
+        }}
+        .stButton > button[kind="primary"] {{
+            background-color: #F7E07B;
+            color: #0B0E11 !important;
+            border: none;
+            font-weight: 700;
+        }}
+        .stButton > button[kind="primary"] p {{
+            color: #0B0E11 !important;
+        }}
+        .stButton > button[kind="primary"]:hover {{
+            background-color: #FDE992;
+            color: #0B0E11 !important;
+        }}
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 def render_app() -> None:
@@ -130,6 +241,7 @@ def render_app() -> None:
         page_icon="📑",
         layout="centered",
     )
+    apply_custom_theme()
 
     st.title("Financial Complaint Classifier")
     st.caption(
@@ -180,7 +292,7 @@ def render_app() -> None:
             return
 
         try:
-            model = load_model_from_hf(hf_repo_id, hf_filename)
+            model, label_names = load_model_from_hf(hf_repo_id, hf_filename)
         except Exception as exc:
             st.error(
                 "Could not load the classification model from Hugging Face Hub. "
@@ -189,7 +301,9 @@ def render_app() -> None:
             )
             return
 
-        top_preds = compute_top_predictions(model, complaint_text.strip(), top_k=3)
+        top_preds = compute_top_predictions(
+            model, complaint_text.strip(), top_k=3, label_names=label_names
+        )
         best_label, best_score = top_preds[0]
 
         st.success(f"**Predicted Category:** {best_label}")

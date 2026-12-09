@@ -29,6 +29,7 @@ models/
 # Raw & large processed datasets
 data/
 *.csv
+!outputs/*.csv
 *.parquet
 *.zip
 
