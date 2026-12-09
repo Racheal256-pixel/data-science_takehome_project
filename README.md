@@ -165,8 +165,10 @@ streamlit run app.py
 
 Both members contribute to project testing, documentation and presentation.
 
-## 11. Sources & Tools Used
+## 11. Acknowledgements & Sources
 
-- **Dataset:** `WillisBack/dataset-financial-user-claim` (derived from the CFPB Consumer Complaint Database, Public Domain, U.S. Government work) — https://huggingface.co/datasets/WillisBack/dataset-financial-user-claim
-- **Original CFPB Portal:** https://www.consumerfinance.gov/data-research/consumer-complaints/
-- **Tools & Libraries:** Python, Google Colab, Pandas, NumPy, Scikit-learn, Matplotlib, Seaborn, Hugging Face (`datasets`, `huggingface_hub`), Streamlit, Git and GitHub
+We gratefully acknowledge the following datasets, platforms, and open-source tools used in this project:
+
+- **Hugging Face Dataset (`WillisBack/dataset-financial-user-claim`):** We used the 11-category consumer financial complaints dataset hosted on Hugging Face Datasets ([WillisBack/dataset-financial-user-claim](https://huggingface.co/datasets/WillisBack/dataset-financial-user-claim)), attributed via OpenClassrooms.
+- **Original Data Source — Consumer Financial Protection Bureau (CFPB):** All underlying complaint narratives originate from the official [CFPB Consumer Complaint Database](https://www.consumerfinance.gov/data-research/consumer-complaints/) (Public Domain, U.S. Government work).
+- **Tools & Libraries:** Python, Google Colab, Pandas, NumPy, Scikit-learn (`TfidfVectorizer`, `LogisticRegression`, `LinearSVC`), Matplotlib, Seaborn, Hugging Face (`datasets`, `huggingface_hub`), Streamlit, Git and GitHub.
