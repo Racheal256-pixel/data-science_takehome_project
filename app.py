@@ -8,6 +8,7 @@ across both mobile and desktop viewports.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ from typing import Any
 
 import joblib
 import numpy as np
+from PIL import Image, UnidentifiedImageError
+import pytesseract
 import streamlit as st
 from huggingface_hub import hf_hub_download
 
@@ -233,6 +236,16 @@ def apply_custom_theme() -> None:
             color: #F7E07B !important;
             font-weight: 600;
         }}
+        .stTabs [data-baseweb="tab-list"] {{
+            gap: 0.5rem;
+        }}
+        .stTabs [data-baseweb="tab"] {{
+            color: #FFFFFF !important;
+        }}
+        .stTabs [aria-selected="true"] {{
+            color: #F7E07B !important;
+            border-bottom-color: #F7E07B !important;
+        }}
         .stButton > button[kind="primary"] {{
             background-color: #F7E07B;
             color: #0B0E11 !important;
@@ -252,6 +265,92 @@ def apply_custom_theme() -> None:
     )
 
 
+def extract_text_from_image(image_bytes: bytes) -> tuple[bool, str]:
+    """Extract printed complaint text from an uploaded PNG/JPG image via OCR."""
+    if not image_bytes:
+        return False, "The uploaded image file is empty. Please upload a valid PNG or JPG image."
+
+    try:
+        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+    except (UnidentifiedImageError, OSError):
+        return False, "Could not read this image file. Please upload a valid PNG or JPG screenshot."
+
+    try:
+        extracted = pytesseract.image_to_string(image).strip()
+    except pytesseract.TesseractNotFoundError:
+        return (
+            False,
+            "OCR engine (Tesseract) is not installed on this local machine. "
+            "It runs automatically on the live hosted app, or you can type the complaint in the Text tab.",
+        )
+    except Exception as exc:
+        return False, f"Could not extract text from this image: {exc}"
+
+    if not extracted:
+        return (
+            False,
+            "No readable text was found in this image. Please upload a clearer screenshot of printed complaint text.",
+        )
+    return True, extracted
+
+
+def classify_and_render_result(text: str, hf_repo_id: str, hf_filename: str) -> None:
+    """Validate complaint text, load model, and render predicted category and details."""
+    is_valid, error_message = validate_complaint_text(text)
+    if not is_valid:
+        st.warning(error_message)
+        return
+
+    using_local_fallback = False
+    if not hf_repo_id:
+        try:
+            model, label_names = load_local_model_fallback()
+            using_local_fallback = True
+        except FileNotFoundError:
+            st.error(
+                "Hugging Face model repository is not configured yet. "
+                "Set `HF_REPO_ID` in Streamlit secrets or environment variables "
+                "(for example: `username/financial-complaint-svm`)."
+            )
+            return
+    else:
+        try:
+            model, label_names = load_model_from_hf(hf_repo_id, hf_filename)
+        except Exception as exc:
+            st.error(
+                "Could not load the classification model from Hugging Face Hub. "
+                f"Please verify `HF_REPO_ID` (`{hf_repo_id}`) and `HF_MODEL_FILENAME` (`{hf_filename}`). "
+                f"Details: {exc}"
+            )
+            return
+
+    if using_local_fallback:
+        st.caption(
+            "Preview mode: loaded locally trained Linear SVM model (set `HF_REPO_ID` for Hugging Face Hub)."
+        )
+
+    top_preds = compute_top_predictions(
+        model, text.strip(), top_k=3, label_names=label_names
+    )
+    best_label, best_score = top_preds[0]
+
+    st.success(f"**Predicted Category:** {best_label}")
+    st.write(
+        f"This complaint appears to be about **{best_label}** ({best_score * 100:.1f}% match)."
+    )
+
+    if len(top_preds) > 1:
+        st.subheader("Closest Category Matches")
+        for label, score in top_preds:
+            st.write(f"**{label}** — {score * 100:.1f}%")
+            st.progress(min(max(score, 0.0), 1.0))
+
+    st.info(
+        "**Note:** This tool is meant to help sort complaints faster. "
+        "Serious or unclear cases (such as fraud or foreclosure) should still be checked by a person."
+    )
+
+
 def render_app() -> None:
     """Render the responsive Streamlit UI."""
     st.set_page_config(
@@ -263,7 +362,7 @@ def render_app() -> None:
 
     st.title("Financial Complaint Classifier")
     st.caption(
-        "Paste a customer complaint below to see which financial service or product it is about."
+        "Paste a customer complaint or upload a clear screenshot of a complaint letter to see which financial service or product it is about."
     )
 
     hf_repo_id = get_config_value("HF_REPO_ID")
@@ -275,85 +374,54 @@ def render_app() -> None:
     def set_sample_text(sample_text: str) -> None:
         st.session_state["complaint_input"] = sample_text
 
-    st.markdown("**Quick Sample Complaints:**")
-    sample_cols = st.columns(len(SAMPLE_COMPLAINTS))
-    for col, (label, sample_text) in zip(sample_cols, SAMPLE_COMPLAINTS.items()):
-        col.button(
-            label,
-            key=f"sample_{label}",
-            use_container_width=True,
-            on_click=set_sample_text,
-            args=(sample_text,),
+    tab_text, tab_image = st.tabs(["Write / Paste Text", "Upload Image (OCR)"])
+
+    with tab_text:
+        st.markdown("**Quick Sample Complaints:**")
+        sample_cols = st.columns(len(SAMPLE_COMPLAINTS))
+        for col, (label, sample_text) in zip(sample_cols, SAMPLE_COMPLAINTS.items()):
+            col.button(
+                label,
+                key=f"sample_{label}",
+                use_container_width=True,
+                on_click=set_sample_text,
+                args=(sample_text,),
+            )
+
+        complaint_text = st.text_area(
+            "Complaint Narrative",
+            key="complaint_input",
+            height=180,
+            placeholder=(
+                "Example: I noticed an unauthorized charge on my credit card statement and "
+                "the bank refused to investigate after I provided proof..."
+            ),
         )
 
-    complaint_text = st.text_area(
-        "Complaint Narrative",
-        key="complaint_input",
-        height=180,
-        placeholder=(
-            "Example: I noticed an unauthorized charge on my credit card statement and "
-            "the bank refused to investigate after I provided proof..."
-        ),
-    )
+        col_submit, col_clear = st.columns([3, 1])
+        classify_clicked = col_submit.button("Classify Complaint", type="primary", use_container_width=True)
+        col_clear.button("Clear", use_container_width=True, on_click=set_sample_text, args=("",))
 
-    col_submit, col_clear = st.columns([3, 1])
-    classify_clicked = col_submit.button("Classify Complaint", type="primary", use_container_width=True)
-    col_clear.button("Clear", use_container_width=True, on_click=set_sample_text, args=("",))
+        if classify_clicked:
+            classify_and_render_result(complaint_text, hf_repo_id, hf_filename)
 
-    if classify_clicked:
-        is_valid, error_message = validate_complaint_text(complaint_text)
-        if not is_valid:
-            st.warning(error_message)
+    with tab_image:
+        uploaded_image = st.file_uploader(
+            "Upload a clear screenshot or photo of printed complaint text (PNG/JPG)",
+            type=["png", "jpg", "jpeg"],
+        )
+        if uploaded_image is not None:
+            st.image(uploaded_image, caption="Uploaded Complaint Image", use_container_width=True)
+            if st.button("Read & Classify Image", type="primary", use_container_width=True):
+                ocr_ok, ocr_result = extract_text_from_image(uploaded_image.getvalue())
+                if not ocr_ok:
+                    st.warning(ocr_result)
+                else:
+                    with st.expander("Text read from image", expanded=True):
+                        st.write(ocr_result)
+                    classify_and_render_result(ocr_result, hf_repo_id, hf_filename)
         else:
-            using_local_fallback = False
-            if not hf_repo_id:
-                try:
-                    model, label_names = load_local_model_fallback()
-                    using_local_fallback = True
-                except FileNotFoundError:
-                    st.error(
-                        "Hugging Face model repository is not configured yet. "
-                        "Set `HF_REPO_ID` in Streamlit secrets or environment variables "
-                        "(for example: `username/financial-complaint-svm`)."
-                    )
-                    model = None
-            else:
-                try:
-                    model, label_names = load_model_from_hf(hf_repo_id, hf_filename)
-                except Exception as exc:
-                    st.error(
-                        "Could not load the classification model from Hugging Face Hub. "
-                        f"Please verify `HF_REPO_ID` (`{hf_repo_id}`) and `HF_MODEL_FILENAME` (`{hf_filename}`). "
-                        f"Details: {exc}"
-                    )
-                    model = None
-
-            if model is not None:
-                if using_local_fallback:
-                    st.caption(
-                        "Preview mode: loaded locally trained Linear SVM model (set `HF_REPO_ID` for Hugging Face Hub)."
-                    )
-
-                top_preds = compute_top_predictions(
-                    model, complaint_text.strip(), top_k=3, label_names=label_names
-                )
-                best_label, best_score = top_preds[0]
-
-                st.success(f"**Predicted Category:** {best_label}")
-                st.write(
-                    f"This complaint appears to be about **{best_label}** ({best_score * 100:.1f}% match)."
-                )
-
-                if len(top_preds) > 1:
-                    st.subheader("Closest Category Matches")
-                    for label, score in top_preds:
-                        st.write(f"**{label}** — {score * 100:.1f}%")
-                        st.progress(min(max(score, 0.0), 1.0))
-
-                st.info(
-                    "**Note:** This tool is meant to help sort complaints faster. "
-                    "Serious or unclear cases (such as fraud or foreclosure) should still be checked by a person."
-                )
+            st.caption("Upload a PNG or JPG screenshot of a bank letter or complaint message to extract and classify its text.")
 
     with st.expander("Supported Financial Categories (11)", expanded=False):
         st.write(", ".join(DEFAULT_CATEGORIES))

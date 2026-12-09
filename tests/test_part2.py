@@ -2,17 +2,21 @@
 
 from __future__ import annotations
 
+import io
 import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
+from PIL import Image
+import pytesseract
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import compute_top_predictions, validate_complaint_text
+from app import compute_top_predictions, extract_text_from_image, validate_complaint_text
 from src.train_svm import build_svm_pipeline, compute_metrics, export_error_analysis
 
 
@@ -85,6 +89,34 @@ class TestSvmPipelineAndPredictions(unittest.TestCase):
             df = pd.read_csv(out_csv)
             self.assertEqual(len(df), 1)
             self.assertEqual(df.loc[0, "predicted_label"], "Mortgage")
+
+
+class TestImageOcrExtraction(unittest.TestCase):
+    def _sample_png_bytes(self) -> bytes:
+        buf = io.BytesIO()
+        Image.new("RGB", (80, 30), color="white").save(buf, format="PNG")
+        return buf.getvalue()
+
+    def test_rejects_empty_and_corrupt_image_bytes(self) -> None:
+        ok_empty, _ = extract_text_from_image(b"")
+        self.assertFalse(ok_empty)
+        ok_bad, _ = extract_text_from_image(b"not-an-image")
+        self.assertFalse(ok_bad)
+
+    def test_extracts_text_and_handles_missing_tesseract(self) -> None:
+        png_bytes = self._sample_png_bytes()
+        with patch("app.pytesseract.image_to_string", return_value="Unauthorized charge on my credit card"):
+            ok, text = extract_text_from_image(png_bytes)
+            self.assertTrue(ok)
+            self.assertIn("credit card", text)
+
+        with patch(
+            "app.pytesseract.image_to_string",
+            side_effect=pytesseract.TesseractNotFoundError(),
+        ):
+            ok_missing, msg = extract_text_from_image(png_bytes)
+            self.assertFalse(ok_missing)
+            self.assertIn("tesseract", msg.lower())
 
 
 if __name__ == "__main__":

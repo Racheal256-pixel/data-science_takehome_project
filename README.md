@@ -113,7 +113,7 @@ Out of `73,360` test complaints, Linear SVM misclassified `12,220` records (`out
 
 ## 7. Application and Deployment
 
-The deployed Streamlit web application ([app.py](app.py)) loads the trained **TF-IDF + Linear SVM** pipeline from Hugging Face Hub, validates user input (rejecting empty, short, numeric/symbol-only, or oversized text), and presents the predicted financial category and top matching scores for both desktop and mobile users.
+The deployed Streamlit web application ([app.py](app.py)) loads the trained **TF-IDF + Linear SVM** pipeline from Hugging Face Hub, accepts either typed/pasted complaint text or uploaded PNG/JPG screenshots (via `tesseract-ocr` / `pytesseract` text extraction), validates user input (rejecting empty, short, numeric/symbol-only, or oversized text), and presents the predicted financial category and top matching scores for both desktop and mobile users.
 
 **Project Links:**
 - GitHub Repository: https://github.com/Racheal256-pixel/data-science_takehome_project
