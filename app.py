@@ -65,6 +65,24 @@ def get_config_value(key: str, default: str = "") -> str:
     return os.getenv(key, default).strip()
 
 
+@st.cache_resource(show_spinner="Loading classification model...")
+def load_local_model_fallback() -> tuple[Any, list[str]]:
+    """Load locally trained model for preview when HF_REPO_ID is not yet configured."""
+    models_dir = Path(__file__).resolve().parent / "models"
+    model_path = models_dir / "linear_svm_pipeline.joblib"
+    if not model_path.exists():
+        raise FileNotFoundError(f"Local preview model not found at {model_path}")
+    model = joblib.load(model_path)
+
+    labels = list(DEFAULT_CATEGORIES)
+    labels_path = models_dir / "labels.json"
+    if labels_path.exists():
+        loaded_labels = json.loads(labels_path.read_text(encoding="utf-8"))
+        if isinstance(loaded_labels, list) and loaded_labels:
+            labels = [str(item) for item in loaded_labels]
+    return model, labels
+
+
 @st.cache_resource(show_spinner="Loading classification model from Hugging Face Hub...")
 def load_model_from_hf(repo_id: str, filename: str) -> tuple[Any, list[str]]:
     """Download and cache the trained scikit-learn pipeline and label mapping from HF Hub."""
@@ -255,11 +273,19 @@ def render_app() -> None:
     if "complaint_input" not in st.session_state:
         st.session_state["complaint_input"] = ""
 
-    with st.expander("Try a sample complaint", expanded=False):
-        cols = st.columns(len(SAMPLE_COMPLAINTS))
-        for col, (label, sample_text) in zip(cols, SAMPLE_COMPLAINTS.items()):
-            if col.button(label, use_container_width=True):
-                st.session_state["complaint_input"] = sample_text
+    def set_sample_text(sample_text: str) -> None:
+        st.session_state["complaint_input"] = sample_text
+
+    st.markdown("**Quick Sample Complaints:**")
+    sample_cols = st.columns(len(SAMPLE_COMPLAINTS))
+    for col, (label, sample_text) in zip(sample_cols, SAMPLE_COMPLAINTS.items()):
+        col.button(
+            label,
+            key=f"sample_{label}",
+            use_container_width=True,
+            on_click=set_sample_text,
+            args=(sample_text,),
+        )
 
     complaint_text = st.text_area(
         "Complaint Narrative",
@@ -273,56 +299,73 @@ def render_app() -> None:
 
     col_submit, col_clear = st.columns([3, 1])
     classify_clicked = col_submit.button("Classify Complaint", type="primary", use_container_width=True)
-    if col_clear.button("Clear", use_container_width=True):
-        st.session_state["complaint_input"] = ""
-        st.rerun()
+    col_clear.button("Clear", use_container_width=True, on_click=set_sample_text, args=("",))
 
     if classify_clicked:
         is_valid, error_message = validate_complaint_text(complaint_text)
         if not is_valid:
             st.warning(error_message)
-            return
+        else:
+            using_local_fallback = False
+            if not hf_repo_id:
+                try:
+                    model, label_names = load_local_model_fallback()
+                    using_local_fallback = True
+                except FileNotFoundError:
+                    st.error(
+                        "Hugging Face model repository is not configured yet. "
+                        "Set `HF_REPO_ID` in Streamlit secrets or environment variables "
+                        "(for example: `username/financial-complaint-svm`)."
+                    )
+                    model = None
+            else:
+                try:
+                    model, label_names = load_model_from_hf(hf_repo_id, hf_filename)
+                except Exception as exc:
+                    st.error(
+                        "Could not load the classification model from Hugging Face Hub. "
+                        f"Please verify `HF_REPO_ID` (`{hf_repo_id}`) and `HF_MODEL_FILENAME` (`{hf_filename}`). "
+                        f"Details: {exc}"
+                    )
+                    model = None
 
-        if not hf_repo_id:
-            st.error(
-                "Hugging Face model repository is not configured yet. "
-                "Set `HF_REPO_ID` in Streamlit secrets or environment variables "
-                "(for example: `username/financial-complaint-svm`)."
-            )
-            return
+            if model is not None:
+                if using_local_fallback:
+                    st.caption(
+                        "Preview mode: loaded locally trained Linear SVM model (set `HF_REPO_ID` for Hugging Face Hub)."
+                    )
 
-        try:
-            model, label_names = load_model_from_hf(hf_repo_id, hf_filename)
-        except Exception as exc:
-            st.error(
-                "Could not load the classification model from Hugging Face Hub. "
-                f"Please verify `HF_REPO_ID` (`{hf_repo_id}`) and `HF_MODEL_FILENAME` (`{hf_filename}`). "
-                f"Details: {exc}"
-            )
-            return
+                top_preds = compute_top_predictions(
+                    model, complaint_text.strip(), top_k=3, label_names=label_names
+                )
+                best_label, best_score = top_preds[0]
 
-        top_preds = compute_top_predictions(
-            model, complaint_text.strip(), top_k=3, label_names=label_names
-        )
-        best_label, best_score = top_preds[0]
+                st.success(f"**Predicted Category:** {best_label}")
+                st.write(
+                    f"The model matched this complaint most closely to **{best_label}** "
+                    f"(relative confidence score: **{best_score * 100:.1f}%**)."
+                )
 
-        st.success(f"**Predicted Category:** {best_label}")
-        st.write(
-            f"The model matched this complaint most closely to **{best_label}** "
-            f"(relative confidence score: **{best_score * 100:.1f}%**)."
-        )
+                if len(top_preds) > 1:
+                    st.subheader("Top Matching Categories")
+                    for label, score in top_preds:
+                        st.write(f"**{label}** — {score * 100:.1f}%")
+                        st.progress(min(max(score, 0.0), 1.0))
 
-        if len(top_preds) > 1:
-            st.subheader("Top Matching Categories")
-            for label, score in top_preds:
-                st.write(f"**{label}** — {score * 100:.1f}%")
-                st.progress(min(max(score, 0.0), 1.0))
+                st.info(
+                    "**Responsible Use Notice:** Automated predictions assist with faster complaint "
+                    "routing and triage. Urgent, ambiguous, or high-impact cases (such as fraud or "
+                    "foreclosure) should always be reviewed by a human specialist."
+                )
 
-        st.info(
-            "**Responsible Use Notice:** Automated predictions assist with faster complaint "
-            "routing and triage. Urgent, ambiguous, or high-impact cases (such as fraud or "
-            "foreclosure) should always be reviewed by a human specialist."
-        )
+    with st.expander("Supported Financial Categories (11)", expanded=False):
+        st.write(", ".join(DEFAULT_CATEGORIES))
+
+    st.divider()
+    st.caption(
+        "Model: TF-IDF + Linear SVM (83.34% Test Accuracy)  |  "
+        "Built by Orishaba Jenipher & Nalweyiso Racheal"
+    )
 
 
 if __name__ == "__main__":
