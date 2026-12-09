@@ -113,15 +113,13 @@ Out of `73,360` test complaints, Linear SVM misclassified `12,220` records (`out
 
 ## 7. Application and Deployment
 
-The project will include a Streamlit web application where users can enter a financial complaint and receive a predicted complaint category.
-
-The selected trained model will be hosted on Hugging Face Hub and integrated into the application.
+The deployed Streamlit web application ([app.py](app.py)) loads the trained **TF-IDF + Linear SVM** pipeline from Hugging Face Hub, validates user input (rejecting empty, short, numeric/symbol-only, or oversized text), and presents the predicted financial category and top matching scores for both desktop and mobile users.
 
 **Project Links:**
 - GitHub Repository: https://github.com/Racheal256-pixel/data-science_takehome_project
 - Live Application: https://data-sciencetakehomeproject-nj3sh5wusqf7ufhkkasncu.streamlit.app/
-- Hugging Face Model: To be added.
-- Video Presentation: 
+- Hugging Face Model: https://huggingface.co/NalweyisoRacheal/financial-complaint-svm
+- Video Presentation: To be added.
 
 ## 8. Limitations, Responsible Use & Possible Improvements
 
